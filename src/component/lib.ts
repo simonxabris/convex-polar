@@ -8,6 +8,14 @@ import { asyncMap } from "convex-helpers";
 import { api } from "./_generated/api.js";
 import { convertToDatabaseProduct } from "./util.js";
 
+// Polar sends RFC 3339 timestamps with variable precision and UTC offsets.
+function timestampKey(value: string | null) {
+  if (!value) return "";
+  const milliseconds = new Date(value).toISOString().slice(0, -1);
+  const fraction = value.match(/\.(\d+)/)?.[1] ?? "";
+  return milliseconds + fraction.slice(3).replace(/0+$/, "");
+}
+
 export const getCustomerByUserId = query({
   args: {
     userId: v.string(),
@@ -101,7 +109,7 @@ export const getCurrentSubscription = query({
     if (
       subscription.status === "trialing" &&
       subscription.trialEnd &&
-      subscription.trialEnd <= new Date().toISOString()
+      Date.parse(subscription.trialEnd) <= Date.now()
     ) {
       return null;
     }
@@ -138,7 +146,7 @@ export const listUserSubscriptions = query({
     if (!customer) {
       return [];
     }
-    const now = new Date().toISOString();
+    const now = Date.now();
     const subscriptions = await asyncMap(
       ctx.db
         .query("subscriptions")
@@ -146,10 +154,10 @@ export const listUserSubscriptions = query({
         .collect(),
       async (subscription) => {
         if (
-          (subscription.endedAt && subscription.endedAt <= now) ||
+          (subscription.endedAt && Date.parse(subscription.endedAt) <= now) ||
           (subscription.status === "trialing" &&
             subscription.trialEnd &&
-            subscription.trialEnd <= now)
+            Date.parse(subscription.trialEnd) <= now)
         ) {
           return;
         }
@@ -247,9 +255,7 @@ export const createSubscription = mutation({
       return;
     }
     // Timestamp guard: skip if existing record is newer
-    const incomingModifiedAt = args.subscription.modifiedAt ?? "";
-    const existingModifiedAt = existingSubscription.modifiedAt ?? "";
-    if (existingModifiedAt > incomingModifiedAt) {
+    if (timestampKey(existingSubscription.modifiedAt) > timestampKey(args.subscription.modifiedAt)) {
       return; // stale webhook, skip
     }
     await ctx.db.patch("subscriptions", existingSubscription._id, args.subscription);
@@ -271,9 +277,7 @@ export const updateSubscription = mutation({
       return;
     }
     // Timestamp guard: skip if existing record is newer
-    const incomingModifiedAt = args.subscription.modifiedAt ?? "";
-    const existingModifiedAt = existingSubscription.modifiedAt ?? "";
-    if (existingModifiedAt > incomingModifiedAt) {
+    if (timestampKey(existingSubscription.modifiedAt) > timestampKey(args.subscription.modifiedAt)) {
       return; // stale webhook, skip
     }
     await ctx.db.patch("subscriptions", existingSubscription._id, args.subscription);
@@ -294,9 +298,7 @@ export const createProduct = mutation({
       return;
     }
     // Timestamp guard: skip if existing record is newer
-    const incomingModifiedAt = args.product.modifiedAt ?? "";
-    const existingModifiedAt = existingProduct.modifiedAt ?? "";
-    if (existingModifiedAt > incomingModifiedAt) {
+    if (timestampKey(existingProduct.modifiedAt) > timestampKey(args.product.modifiedAt)) {
       return; // stale webhook, skip
     }
     await ctx.db.patch("products", existingProduct._id, args.product);
@@ -318,9 +320,7 @@ export const updateProduct = mutation({
       return;
     }
     // Timestamp guard: skip if existing record is newer
-    const incomingModifiedAt = args.product.modifiedAt ?? "";
-    const existingModifiedAt = existingProduct.modifiedAt ?? "";
-    if (existingModifiedAt > incomingModifiedAt) {
+    if (timestampKey(existingProduct.modifiedAt) > timestampKey(args.product.modifiedAt)) {
       return; // stale webhook, skip
     }
     await ctx.db.patch("products", existingProduct._id, args.product);
@@ -418,6 +418,9 @@ export const updateProducts = mutation({
         .withIndex("id", (q) => q.eq("id", product.id))
         .unique();
       if (existingProduct) {
+        if (timestampKey(existingProduct.modifiedAt) > timestampKey(product.modifiedAt)) {
+          return;
+        }
         await ctx.db.patch("products", existingProduct._id, product);
         return;
       }

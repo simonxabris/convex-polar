@@ -14,6 +14,7 @@ import {
 function PriceDisplay({ price }: { price: any }) {
   switch (price.amountType) {
     case "fixed":
+      if (price.priceAmount === 0) return <span>Free</span>;
       return (
         <span>
           ${(price.priceAmount ?? 0) / 100}
@@ -43,7 +44,11 @@ function PriceDisplay({ price }: { price: any }) {
           <span className="font-medium">Per-seat pricing:</span>
           {price.seatTiers?.map(
             (
-              tier: { minSeats: number; maxSeats: number | null; pricePerSeat: number },
+              tier: {
+                minSeats: number;
+                maxSeats: number | null;
+                pricePerSeat: number;
+              },
               i: number,
             ) => (
               <div key={i}>
@@ -55,12 +60,35 @@ function PriceDisplay({ price }: { price: any }) {
           )}
         </div>
       );
+    case "unit_based":
+    case "metered_tiers":
+      return (
+        <div>
+          {price.tiers?.type} pricing{" "}
+          {price.meter?.name && `for ${price.meter.name}`}
+          <ul>
+            {price.tiers?.tiers.map(
+              (tier: { bound: number | null; unitAmount: string }) => (
+                <li key={tier.bound ?? "open"}>
+                  {tier.bound === null
+                    ? "Remaining units"
+                    : `Up to ${tier.bound} units`}
+                  : {tier.unitAmount} minor currency units per unit (
+                  {price.priceCurrency})
+                </li>
+              ),
+            )}
+          </ul>
+        </div>
+      );
     case "metered_unit":
       return (
         <span>
           ${price.unitAmount ?? "?"}/unit
           {price.meter?.name && <> ({price.meter.name})</>}
-          {price.capAmount != null && <> &middot; cap ${price.capAmount / 100}</>}
+          {price.capAmount != null && (
+            <> &middot; cap ${price.capAmount / 100}</>
+          )}
         </span>
       );
     default:

@@ -48,6 +48,25 @@ export default defineSchema(
               }),
             ),
           ),
+          tiers: v.optional(
+            v.object({
+              type: v.union(v.literal("volume"), v.literal("graduated")),
+              tiers: v.array(
+                v.object({
+                  bound: v.union(v.number(), v.null()),
+                  unitAmount: v.string(),
+                }),
+              ),
+            }),
+          ),
+          minimumUnits: v.optional(v.union(v.number(), v.null())),
+          maximumUnits: v.optional(v.union(v.number(), v.null())),
+          unitLabel: v.optional(
+            v.union(
+              v.record(v.string(), v.record(v.string(), v.string())),
+              v.null(),
+            ),
+          ),
           unitAmount: v.optional(v.string()),
           capAmount: v.optional(v.union(v.number(), v.null())),
           meterId: v.optional(v.string()),

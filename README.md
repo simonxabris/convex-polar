@@ -65,7 +65,7 @@ You'll need a Convex App to use the component. Follow any of the
 Install the component package:
 
 ```ts
-npm install @convex-dev/polar
+npm install @convex-dev/polar @polar-sh/sdk@^1 @polar-sh/checkout
 ```
 
 Set your Polar organization token, and `POLAR_SERVER` if you're using
@@ -90,12 +90,15 @@ const app = defineApp({
   env: {
     POLAR_ORGANIZATION_TOKEN: v.string(),
     POLAR_SERVER: v.optional(v.string()),
+    POLAR_WEBHOOK_SECRET: v.optional(v.string()),
   },
 });
 app.use(polar, {
+  httpPrefix: "/polar",
   env: {
     POLAR_ORGANIZATION_TOKEN: app.env.POLAR_ORGANIZATION_TOKEN,
     POLAR_SERVER: app.env.POLAR_SERVER,
+    POLAR_WEBHOOK_SECRET: app.env.POLAR_WEBHOOK_SECRET,
   },
 });
 
@@ -114,7 +117,7 @@ for how component env vars work.
 The Polar component uses webhooks to keep subscription data in sync. You'll need
 to:
 
-1. Create a webhook and webhook secret in the Polar dashboard, using your
+1. Create a **raw** webhook endpoint in the Polar dashboard, select API version **2026-10**, and use your
    [Convex site URL](https://docs.convex.dev/production/environment-variables#system-environment-variables) +
    `/polar/events` as the webhook endpoint. It should look like this:
    `https://verb-noun-123.convex.site/polar/events`
@@ -132,25 +135,20 @@ to:
 npx convex env set POLAR_WEBHOOK_SECRET xxxxx
 ```
 
-3. Register the webhook handler in your `convex/http.ts`:
+3. Deploy the app. With the component mounted at `/polar` as shown above,
+   its `POST /events` route verifies signatures and stores products and subscriptions.
+
+#### App callbacks and custom paths
+
+For inline app callbacks, keep the app-owned endpoint. Omit `httpPrefix` from
+`app.use(polar, ...)` and register the route in your app’s `convex/http.ts`.
+The app client reads the signing secret from its configuration or app environment.
 
 ```ts
 import { httpRouter } from "convex/server";
 import { polar } from "./example";
 
 const http = httpRouter();
-
-// Register the webhook handler at /polar/events
-polar.registerRoutes(http as any);
-
-export default http;
-```
-
-You can also provide typesafe handlers for any Polar webhook event via the
-`events` option. Handlers receive the fully typed event payload based on the
-event key:
-
-```ts
 polar.registerRoutes(http, {
   // Optional custom path, default is "/polar/events"
   path: "/polar/events",
@@ -167,19 +165,38 @@ polar.registerRoutes(http, {
     },
   },
 });
+export default http;
 ```
 
-4. Be sure to run `npx convex dev` to start your Convex app with the Polar
-   component enabled, which will deploy the webhook handler to your Convex
-   instance.
+Run `npx convex dev` to serve the route in development.
+
+### Upgrading from the 0.9.x component
+
+Upgrade the component and SDK together. App actions such as `generateCheckoutLink`
+still return the same values. Webhook handlers (including deprecated `on*`
+callbacks) and direct results of `createCheckoutSession`, `changeSubscription`,
+and `cancelSubscription` now receive Polar's snake_case fields and timestamp
+strings. Update raw SDK imports and calls on the client's `.polar` property.
+
+Pin the endpoint in **each Polar environment** to `2026-10`. The SDK import pins
+outgoing API requests separately. Polar retries old deliveries with their original
+payload version. Exercise a redelivery in sandbox before switching production.
+Keep your existing app route if it runs callbacks. To switch a sync-only endpoint
+to the component at the same URL, remove the app route and mount the component
+in the same deployment. Point Polar at one handler per delivery.
+
+Existing products and subscriptions remain readable. Run `syncProducts` to refresh
+catalog pricing details. SDK-defined benefit fields such as Discord's `guildId`
+keep their camelCase keys. Fields Polar no longer supplies, such as the Discord
+guild token, disappear when a product is refreshed.
 
 ### Create products in Polar
 
 Create a product in the Polar dashboard for each pricing plan that you want to
 offer. The product data will be synced to your Convex app automatically.
 
-The component supports all Polar price types: fixed, free, custom
-(pay-what-you-want), seat-based, and metered. Products can also include
+The component supports all Polar price types: fixed (including zero for free), custom
+(pay-what-you-want), seat-based, unit-based, metered unit, and metered tiers. Products can also include
 benefits and free trial periods configured in the Polar dashboard or at
 checkout time.
 
@@ -329,9 +346,11 @@ Each product includes:
 - `benefits`: Array of product benefits (description, type, etc.)
 - `prices`: Array of prices, each with an `amountType` that determines available fields:
   - **fixed**: `priceAmount` (in cents), `priceCurrency`
-  - **free**: No amount fields
+  - **free**: Legacy stored free price. New free products have a fixed price of zero.
   - **custom**: `minimumAmount`, `maximumAmount`, `presetAmount`, `priceCurrency`
   - **seat_based**: `seatTiers` (array of `{ minSeats, maxSeats, pricePerSeat }`), `priceCurrency`
+  - **unit_based**: `tiers`, `minimumUnits`, `maximumUnits`, `unitLabel`, `priceCurrency`
+  - **metered_tiers**: `tiers`, `meterId`, `meter`, `capAmount`, `priceCurrency`. Both tiered types include the pricing mode and an array of `{ bound, unitAmount }`.
   - **metered_unit**: `unitAmount`, `capAmount`, `meterId`, `meter` (`{ id, name }`), `priceCurrency`
 
 ### Add subscription UI components

@@ -1643,3 +1643,129 @@ describe("syncProducts action", () => {
     expect(listPolarProducts).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("upgrading existing billing records", () => {
+  it("orders old millisecond and new submillisecond updates by instant", async () => {
+    const t = convexTest(schema, modules);
+    const subscription = createTestSubscription({
+      modifiedAt: "2026-10-01T00:00:00.123Z",
+    });
+    await t.mutation(api.lib.createSubscription, { subscription });
+    for (const [modifiedAt, status] of [
+      ["2026-10-01T00:00:00.123900Z", "canceled"],
+      ["2026-10-01T01:00:00.1238+01:00", "active"],
+    ]) {
+      await t.mutation(api.lib.updateSubscription, {
+        subscription: { ...subscription, modifiedAt, status },
+      });
+    }
+    expect(
+      await t.query(api.lib.getSubscription, { id: subscription.id }),
+    ).toMatchObject({ status: "canceled" });
+  });
+
+  it("refreshes a product without renaming stored Discord benefit properties", async () => {
+    const t = convexTest(schema, modules);
+    const properties = { guildId: "g", roleId: "r", kickMember: true };
+    const benefit = {
+      id: "b",
+      type: "discord",
+      description: "Community",
+      selectable: true,
+      deletable: true,
+      organizationId: "org",
+      createdAt: "2026-10-01T00:00:00Z",
+      modifiedAt: null,
+      properties,
+    };
+    await t.mutation(api.lib.createProduct, {
+      product: createTestProduct({ benefits: [benefit] }),
+    });
+    const product = createSdkProduct({
+      modified_at: "2026-10-02T00:00:00Z",
+      benefits: [
+        {
+          ...benefit,
+          organization_id: "org",
+          created_at: benefit.createdAt,
+          modified_at: null,
+          properties: { guild_id: "g", role_id: "new-role", kick_member: true },
+        },
+      ] as unknown as Product["benefits"],
+    });
+    await t.mutation(api.lib.updateProducts, {
+      products: [convertToDatabaseProduct(product)],
+    });
+    const updated = await t.query(api.lib.getProduct, { id: product.id });
+    expect(updated?.benefits?.[0].properties).toEqual({
+      ...properties,
+      roleId: "new-role",
+    });
+  });
+
+  it("persists unit-based and metered tiers with their quantity and meter details", async () => {
+    const t = convexTest(schema, modules);
+    const base = {
+      is_archived: false,
+      source: "catalog" as const,
+      product_id: "prod_123",
+      created_at: "2026-10-01T00:00:00Z",
+      modified_at: null,
+      price_currency: "usd",
+      tax_behavior: null,
+      tiers: {
+        type: "graduated" as const,
+        tiers: [{ bound: 10, unit_amount: "3.5" }, { unit_amount: "2" }],
+      },
+    };
+    const unitLabel = { en: { singular: "seat", plural: "seats" } };
+    const product = createSdkProduct({
+      prices: [
+        {
+          ...base,
+          id: "units",
+          amount_type: "unit_based",
+          minimum_units: 1,
+          maximum_units: 20,
+          unit_label: unitLabel,
+        },
+        {
+          ...base,
+          id: "metered",
+          amount_type: "metered_tiers",
+          cap_amount: 500,
+          meter_id: "m",
+          meter: { id: "m", name: "Requests" },
+        },
+      ] as Product["prices"],
+    });
+    await t.mutation(api.lib.createProduct, {
+      product: convertToDatabaseProduct(product),
+    });
+    const updated = await t.query(api.lib.getProduct, { id: product.id });
+    const tiers = {
+      type: "graduated",
+      tiers: [
+        { bound: 10, unitAmount: "3.5" },
+        { bound: null, unitAmount: "2" },
+      ],
+    };
+    expect(updated?.prices).toMatchObject([
+      {
+        id: "units",
+        tiers,
+        minimumUnits: 1,
+        maximumUnits: 20,
+        unitLabel,
+        priceCurrency: "usd",
+      },
+      {
+        id: "metered",
+        tiers,
+        capAmount: 500,
+        meterId: "m",
+        meter: { id: "m", name: "Requests" },
+      },
+    ]);
+  });
+});

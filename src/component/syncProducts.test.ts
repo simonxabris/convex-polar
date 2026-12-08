@@ -10,7 +10,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@polar-sh/sdk/2026-10", () => ({
-  createPolarCore: (options: unknown) => { mocks.polarCoreOptions.push(options); return {}; },
+  createPolarCore: (options: unknown) => {
+    mocks.polarCoreOptions.push(options);
+    return {};
+  },
 }));
 
 vi.mock("@polar-sh/sdk/2026-10/services/products", () => ({
@@ -24,7 +27,8 @@ let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   mocks.polarCoreOptions.length = 0;
   mocks.productsList.mockResolvedValue({
-    items: [], pagination: { max_page: 1 },
+    items: [],
+    pagination: { max_page: 1 },
   });
   vi.stubEnv("POLAR_ORGANIZATION_TOKEN", "");
   vi.stubEnv("POLAR_SERVER", "");

@@ -51,6 +51,42 @@ export const convertToDatabaseSubscription = (
   };
 };
 
+function benefitProperties(benefit: models.Benefit) {
+  switch (benefit.type) {
+    case "discord": {
+      const { guild_id, role_id, kick_member } = benefit.properties;
+      return { guildId: guild_id, roleId: role_id, kickMember: kick_member };
+    }
+    case "github_repository": {
+      const { repository_owner, repository_name, permission } =
+        benefit.properties;
+      return {
+        repositoryOwner: repository_owner,
+        repositoryName: repository_name,
+        permission,
+      };
+    }
+    case "license_keys": {
+      const { activations, limit_usage, prefix, expires } = benefit.properties;
+      return {
+        prefix,
+        expires,
+        limitUsage: limit_usage,
+        activations: activations && {
+          limit: activations.limit,
+          enableCustomerAdmin: activations.enable_customer_admin,
+        },
+      };
+    }
+    case "meter_credit": {
+      const { units, rollover, meter_id } = benefit.properties;
+      return { units, rollover, meterId: meter_id };
+    }
+    default:
+      return benefit.properties;
+  }
+}
+
 export const convertToDatabaseProduct = (
   product: models.Product,
 ): Infer<typeof schema.tables.products.validator> => {
@@ -111,6 +147,37 @@ export const convertToDatabaseProduct = (
         };
       }
 
+      if (
+        price.amount_type === "unit_based" ||
+        price.amount_type === "metered_tiers"
+      ) {
+        const tiers = {
+          type: price.tiers.type,
+          tiers: price.tiers.tiers.map((tier) => ({
+            bound: tier.bound ?? null,
+            unitAmount: tier.unit_amount,
+          })),
+        };
+        if (price.amount_type === "unit_based") {
+          return {
+            ...basePrice,
+            tiers,
+            priceCurrency: price.price_currency,
+            minimumUnits: price.minimum_units,
+            maximumUnits: price.maximum_units,
+            unitLabel: price.unit_label,
+          };
+        }
+        return {
+          ...basePrice,
+          tiers,
+          priceCurrency: price.price_currency,
+          capAmount: price.cap_amount,
+          meterId: price.meter_id,
+          meter: { id: price.meter.id, name: price.meter.name },
+        };
+      }
+
       if (price.amount_type === "metered_unit") {
         return {
           ...basePrice,
@@ -134,7 +201,7 @@ export const convertToDatabaseProduct = (
       deletable: benefit.deletable,
       organizationId: benefit.organization_id,
       metadata: benefit.metadata,
-      properties: benefit.properties,
+      properties: benefitProperties(benefit),
     })),
     medias: product.medias.map((media) => ({
       id: media.id,
