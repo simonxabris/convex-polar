@@ -1,22 +1,41 @@
 # Changelog
 
-## Unreleased
+## 0.9.4
 
-- Webhook events with a type unknown to the SDK are acknowledged with 202
-  instead of throwing, so Polar doesn't retry them or disable the endpoint.
-- Drop the `buffer` dependency and `Buffer` polyfill; the 1.x SDK verifies
-  signatures with Web Crypto.
-- **Breaking:** require `@polar-sh/sdk` 1.x (API version `2026-10`). The 0.x SDK
-  entry points (`@polar-sh/sdk/core.js`, `/funcs/*`, `/webhooks`,
-  `/models/components/*`) no longer exist.
-  - Webhook payloads passed to `events` handlers (and the deprecated `on*`
-    callbacks) use the SDK's snake_case fields with ISO string timestamps, e.g.
-    `event.data.customer_cancellation_reason` instead of
-    `event.data.customerCancellationReason`.
-  - `createCheckoutSession`, `changeSubscription` and `cancelSubscription`
-    return snake_case SDK objects.
-  - Data stored by the component is unchanged (still camelCase); no migration
-    needed.
+### Patch Changes
+
+- Add optional `POLAR_ORGANIZATION_TOKEN` and `POLAR_SERVER` component env vars.
+  When set, `syncProducts` uses them in place of the values forwarded by the
+  client. Requires `convex` 1.43.0 or newer.
+  ([#116](https://github.com/convex/polar/issues/116))
+
+  To migrate, bind the env vars in `convex/convex.config.ts`. The `Polar` client
+  still needs them too, so keep the deployment env vars:
+
+  ```ts
+  const app = defineApp({
+    env: {
+      POLAR_ORGANIZATION_TOKEN: v.string(),
+      POLAR_SERVER: v.optional(v.string()),
+    },
+  });
+  app.use(polar, {
+    env: {
+      POLAR_ORGANIZATION_TOKEN: app.env.POLAR_ORGANIZATION_TOKEN,
+      POLAR_SERVER: app.env.POLAR_SERVER,
+    },
+  });
+  ```
+
+  Existing setups keep working: without the env vars, the component falls back
+  to the values passed by the client and logs a deprecation warning.
+
+## 0.9.3
+
+### Patch Changes
+
+- Return the typed component API from the test registration helper.
+  ([#107](https://github.com/convex/polar/issues/107))
 
 ## 0.9.2
 
